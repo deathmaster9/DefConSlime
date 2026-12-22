@@ -1,20 +1,35 @@
 import './style.css';
 import {
-  STARTING_LIVES,
+  MAPS,
   TOTAL_WAVES,
   TURRETS,
   buildTurret,
   createInitialState,
   getBuildError,
+  getMapById,
   getWaveDefinition,
   startWave,
   updateGame,
 } from './game';
-import type { Cell, EnemyKind, GameEvent, GameState, TurretKind } from './game';
+import type { Cell, Difficulty, EnemyKind, GameEvent, GameState, TurretKind } from './game';
 import { Battlefield } from './scene';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('App root not found');
+
+const difficultyLabels: Record<Difficulty, string> = {
+  easy: 'EASY',
+  medium: 'MEDIUM',
+  hard: 'HARD',
+  extreme: 'EXTREME',
+};
+
+const difficultyColors: Record<Difficulty, string> = {
+  easy: '#55e6d4',
+  medium: '#ffbf69',
+  hard: '#ff6b7f',
+  extreme: '#b39dff',
+};
 
 app.innerHTML = `
   <div class="app-shell">
@@ -29,7 +44,7 @@ app.innerHTML = `
       <div class="top-stats">
         <div class="stat stat-core">
           <span class="stat-label">CORE INTEGRITY</span>
-          <div class="stat-value"><strong id="lives-value">20</strong><span>/ 20</span></div>
+          <div class="stat-value"><strong id="lives-value">20</strong><span id="lives-max">/ 20</span></div>
           <div class="mini-bar"><i id="lives-bar"></i></div>
         </div>
         <div class="stat">
@@ -57,7 +72,7 @@ app.innerHTML = `
         <div class="scene-wrap" id="scene-wrap"></div>
         <div class="scene-vignette"></div>
         <div class="scene-header">
-          <span class="section-code">SECTOR 07 <b>/</b> LIVE FEED</span>
+          <span class="section-code" id="map-label">SECTOR 07 <b>/</b> LIVE FEED</span>
           <span class="phase-label" id="phase-label">STANDBY</span>
         </div>
         <div class="scene-coordinate" id="coordinate-label">GRID --.--</div>
@@ -78,6 +93,13 @@ app.innerHTML = `
 
       <aside class="command-panel">
         <div class="panel-topline"><span>COMMAND / 01</span><span class="linked-label"><i></i> LINKED</span></div>
+
+        <section class="map-section">
+          <div class="section-heading"><span>00</span><h2>SELECT SECTOR</h2><i></i></div>
+          <div class="map-list" id="map-list"></div>
+          <div class="map-info" id="map-info"></div>
+        </section>
+
         <section class="core-panel">
           <div class="core-panel-heading"><span class="section-code">CORE STATUS</span><strong id="core-percent">100%</strong></div>
           <div class="core-track"><i id="core-bar"></i></div>
@@ -153,6 +175,7 @@ function element<T extends HTMLElement>(id: string): T {
 
 const sceneWrap = element<HTMLDivElement>('scene-wrap');
 const livesValue = element<HTMLElement>('lives-value');
+const livesMax = element<HTMLElement>('lives-max');
 const livesBar = element<HTMLElement>('lives-bar');
 const creditsValue = element<HTMLElement>('credits-value');
 const waveValue = element<HTMLElement>('wave-value');
@@ -161,6 +184,7 @@ const corePercent = element<HTMLElement>('core-percent');
 const coreBar = element<HTMLElement>('core-bar');
 const coreStatusText = element<HTMLElement>('core-status-text');
 const phaseLabel = element<HTMLElement>('phase-label');
+const mapLabel = element<HTMLElement>('map-label');
 const coordinateLabel = element<HTMLElement>('coordinate-label');
 const placementHint = element<HTMLElement>('placement-hint');
 const selectedPanel = element<HTMLElement>('selected-panel');
@@ -185,6 +209,8 @@ const announcement = element<HTMLElement>('announcement');
 const announcementKicker = element<HTMLElement>('announcement-kicker');
 const announcementTitle = element<HTMLElement>('announcement-title');
 const announcementSubtitle = element<HTMLElement>('announcement-subtitle');
+const mapList = element<HTMLElement>('map-list');
+const mapInfo = element<HTMLElement>('map-info');
 const turretButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-turret]'));
 
 let state: GameState = createInitialState();
@@ -219,6 +245,62 @@ function announce(kicker: string, title: string, subtitle: string): void {
   announcement.classList.add('visible');
   if (announcementTimer !== undefined) window.clearTimeout(announcementTimer);
   announcementTimer = window.setTimeout(() => announcement.classList.remove('visible'), 3200);
+}
+
+function renderMapList(): void {
+  mapList.innerHTML = MAPS.map((map) => {
+    const isSelected = map.id === state.mapId;
+    const color = difficultyColors[map.difficulty];
+    return `
+      <button class="map-card ${isSelected ? 'selected' : ''}" data-map="${map.id}" aria-pressed="${isSelected}">
+        <span class="map-card-dot" style="--map-color: ${color}"></span>
+        <span class="map-card-copy">
+          <strong>${map.name}</strong>
+          <small style="color: ${color}">${difficultyLabels[map.difficulty]}</small>
+        </span>
+        <span class="map-card-stats">${map.startingLives} HP · ${map.startingCredits} CR</span>
+      </button>
+    `;
+  }).join('');
+
+  for (const button of mapList.querySelectorAll<HTMLButtonElement>('[data-map]')) {
+    button.addEventListener('click', () => selectMap(button.dataset.map!));
+  }
+}
+
+function renderMapInfo(): void {
+  const map = getMapById(state.mapId);
+  const color = difficultyColors[map.difficulty];
+  mapInfo.innerHTML = `
+    <p class="map-description">${map.description}</p>
+    <div class="map-meta">
+      <span style="color: ${color}">${difficultyLabels[map.difficulty]}</span>
+      <span>${map.gridCols}×${map.gridRows} GRID</span>
+      <span>${map.pathCells.length} PATH CELLS</span>
+      <span>${map.blockedCells.length} OBSTACLES</span>
+    </div>
+  `;
+  mapLabel.innerHTML = `${map.name.toUpperCase()} <b>/</b> LIVE FEED`;
+}
+
+function selectMap(mapId: string): void {
+  if (mapId === state.mapId) return;
+  if (state.phase === 'running') {
+    showToast('Cannot switch maps during an active wave');
+    return;
+  }
+  state = createInitialState(mapId);
+  paused = false;
+  modal.classList.add('hidden');
+  battlefield.reset();
+  battlefield.setMap(mapId);
+  selectTurret('pulse');
+  renderMapList();
+  renderMapInfo();
+  updateHud(true);
+  const map = getMapById(mapId);
+  announce('SECTOR SELECTED', map.name.toUpperCase(), map.description);
+  showToast(`Switched to ${map.name}`);
 }
 
 function handleHover(cell: Cell | null): void {
@@ -296,8 +378,10 @@ function updateWavePanel(): void {
 }
 
 function updateHud(force = false): void {
-  const integrity = Math.max(0, state.lives / STARTING_LIVES);
+  const map = getMapById(state.mapId);
+  const integrity = Math.max(0, state.lives / map.startingLives);
   livesValue.textContent = String(state.lives);
+  livesMax.textContent = `/ ${map.startingLives}`;
   livesBar.style.width = `${integrity * 100}%`;
   livesBar.classList.toggle('low', integrity <= 0.3);
   creditsValue.textContent = String(state.credits);
@@ -344,9 +428,12 @@ function togglePause(): void {
 }
 
 function showEndModal(won: boolean): void {
+  const map = getMapById(state.mapId);
   modalKicker.textContent = won ? 'SIMULATION COMPLETE' : 'CONNECTION TERMINATED';
   modalTitle.textContent = won ? 'SECTOR SECURE' : 'CORE BREACHED';
-  modalCopy.textContent = won ? 'All eight incursions repelled. The defense grid held.' : 'The slime route reached critical mass. Rebuild and try a new defense layout.';
+  modalCopy.textContent = won
+    ? `All eight incursions repelled on ${map.name}. The defense grid held.`
+    : `The slime route reached critical mass on ${map.name}. Rebuild and try a new defense layout.`;
   modalScoreValue.textContent = state.score.toLocaleString('en-US');
   modal.classList.remove('hidden');
 }
@@ -370,10 +457,11 @@ function handleGameEvents(events: GameEvent[]): void {
 }
 
 function restart(): void {
-  state = createInitialState();
+  state = createInitialState(state.mapId);
   paused = false;
   modal.classList.add('hidden');
   battlefield.reset();
+  battlefield.setMap(state.mapId);
   selectTurret('pulse');
   updateHud(true);
   announce('DEFENSE NETWORK', 'SIMULATION RESET', 'Build your defense grid before the first incursion.');
@@ -415,7 +503,11 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+battlefield.setMap(state.mapId);
+renderMapList();
+renderMapInfo();
 selectTurret('pulse');
 updateHud(true);
 announce('DEFENSE NETWORK', 'AWAITING DEPLOYMENT', 'Build your defense grid before the first incursion.');
 requestAnimationFrame(frame);
+

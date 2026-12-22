@@ -554,6 +554,112 @@ kbd {
   height: 4px;
 }
 
+.map-section {
+  padding-bottom: 4px;
+}
+
+.map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--text);
+  background: rgba(7, 17, 15, 0.35);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.map-card:hover {
+  border-color: var(--line-bright);
+  background: rgba(85, 230, 212, 0.05);
+  transform: translateX(-2px);
+}
+
+.map-card.selected {
+  border-color: rgba(85, 230, 212, 0.65);
+  background: linear-gradient(90deg, rgba(85, 230, 212, 0.12), rgba(85, 230, 212, 0.025));
+  box-shadow: inset 3px 0 0 var(--mint);
+}
+
+.map-card-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--map-color);
+  box-shadow: 0 0 8px var(--map-color);
+}
+
+.map-card-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.map-card-copy strong {
+  overflow: hidden;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-card-copy small {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 7px;
+  letter-spacing: 0.1em;
+}
+
+.map-card-stats {
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 7px;
+  white-space: nowrap;
+}
+
+.map-info {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(133, 206, 181, 0.1);
+  background: rgba(7, 17, 15, 0.28);
+}
+
+.map-description {
+  margin: 0 0 7px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.map-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 7px;
+  letter-spacing: 0.06em;
+}
+
+.map-meta span:first-child {
+  font-weight: 600;
+}
+
 .core-panel {
   padding: 12px;
   border: 1px solid var(--line);

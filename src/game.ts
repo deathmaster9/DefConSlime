@@ -1,9 +1,5 @@
-export const GRID_COLS = 12;
-export const GRID_ROWS = 9;
 export const CELL_SIZE = 1.15;
 export const TOTAL_WAVES = 8;
-export const STARTING_CREDITS = 260;
-export const STARTING_LIVES = 20;
 
 export interface Cell {
   x: number;
@@ -18,6 +14,27 @@ export interface Vec2 {
 export type TurretKind = 'pulse' | 'mortar' | 'cryo';
 export type EnemyKind = 'slime' | 'runner' | 'tank' | 'boss';
 export type GamePhase = 'prep' | 'running' | 'won' | 'lost';
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'extreme';
+
+export interface MapDefinition {
+  id: string;
+  name: string;
+  description: string;
+  difficulty: Difficulty;
+  gridCols: number;
+  gridRows: number;
+  pathCells: readonly Cell[];
+  blockedCells: readonly Cell[];
+  startingCredits: number;
+  startingLives: number;
+}
+
+export interface MapRuntime {
+  definition: MapDefinition;
+  pathPoints: readonly Vec2[];
+  segmentLengths: readonly number[];
+  pathLength: number;
+}
 
 export interface TurretDefinition {
   name: string;
@@ -54,6 +71,7 @@ export interface Enemy {
 }
 
 export interface GameState {
+  mapId: string;
   credits: number;
   lives: number;
   score: number;
@@ -126,90 +144,334 @@ export const TURRETS: Record<TurretKind, TurretDefinition> = {
   },
 };
 
-export const PATH_CELLS: readonly Cell[] = [
-  { x: 0, y: 4 },
-  { x: 1, y: 4 },
-  { x: 2, y: 4 },
-  { x: 3, y: 4 },
-  { x: 3, y: 3 },
-  { x: 3, y: 2 },
-  { x: 3, y: 1 },
-  { x: 4, y: 1 },
-  { x: 5, y: 1 },
-  { x: 6, y: 1 },
-  { x: 6, y: 2 },
-  { x: 6, y: 3 },
-  { x: 6, y: 4 },
-  { x: 6, y: 5 },
-  { x: 7, y: 5 },
-  { x: 8, y: 5 },
-  { x: 9, y: 5 },
-  { x: 9, y: 4 },
-  { x: 9, y: 3 },
-  { x: 9, y: 2 },
-  { x: 10, y: 2 },
-  { x: 11, y: 2 },
+export const MAPS: readonly MapDefinition[] = [
+  {
+    id: 'sector-07',
+    name: 'Sector 07',
+    description: 'The original defense grid. A winding route through moderate terrain.',
+    difficulty: 'medium',
+    gridCols: 12,
+    gridRows: 9,
+    startingCredits: 260,
+    startingLives: 20,
+    pathCells: [
+      { x: 0, y: 4 },
+      { x: 1, y: 4 },
+      { x: 2, y: 4 },
+      { x: 3, y: 4 },
+      { x: 3, y: 3 },
+      { x: 3, y: 2 },
+      { x: 3, y: 1 },
+      { x: 4, y: 1 },
+      { x: 5, y: 1 },
+      { x: 6, y: 1 },
+      { x: 6, y: 2 },
+      { x: 6, y: 3 },
+      { x: 6, y: 4 },
+      { x: 6, y: 5 },
+      { x: 7, y: 5 },
+      { x: 8, y: 5 },
+      { x: 9, y: 5 },
+      { x: 9, y: 4 },
+      { x: 9, y: 3 },
+      { x: 9, y: 2 },
+      { x: 10, y: 2 },
+      { x: 11, y: 2 },
+    ],
+    blockedCells: [
+      { x: 1, y: 1 },
+      { x: 1, y: 7 },
+      { x: 7, y: 7 },
+      { x: 10, y: 7 },
+      { x: 4, y: 4 },
+    ],
+  },
+  {
+    id: 'serpentine',
+    name: 'Serpentine',
+    description: 'A long S-shaped route that snakes across the entire grid. Maximum exposure time.',
+    difficulty: 'easy',
+    gridCols: 12,
+    gridRows: 9,
+    startingCredits: 300,
+    startingLives: 20,
+    pathCells: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 3, y: 0 },
+      { x: 4, y: 0 },
+      { x: 5, y: 0 },
+      { x: 6, y: 0 },
+      { x: 7, y: 0 },
+      { x: 8, y: 0 },
+      { x: 9, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 1 },
+      { x: 10, y: 2 },
+      { x: 9, y: 2 },
+      { x: 8, y: 2 },
+      { x: 7, y: 2 },
+      { x: 6, y: 2 },
+      { x: 5, y: 2 },
+      { x: 4, y: 2 },
+      { x: 3, y: 2 },
+      { x: 2, y: 2 },
+      { x: 1, y: 2 },
+      { x: 1, y: 3 },
+      { x: 1, y: 4 },
+      { x: 2, y: 4 },
+      { x: 3, y: 4 },
+      { x: 4, y: 4 },
+      { x: 5, y: 4 },
+      { x: 6, y: 4 },
+      { x: 7, y: 4 },
+      { x: 8, y: 4 },
+      { x: 9, y: 4 },
+      { x: 10, y: 4 },
+      { x: 10, y: 5 },
+      { x: 10, y: 6 },
+      { x: 9, y: 6 },
+      { x: 8, y: 6 },
+      { x: 7, y: 6 },
+      { x: 6, y: 6 },
+      { x: 5, y: 6 },
+      { x: 4, y: 6 },
+      { x: 3, y: 6 },
+      { x: 2, y: 6 },
+      { x: 1, y: 6 },
+      { x: 1, y: 7 },
+      { x: 1, y: 8 },
+      { x: 2, y: 8 },
+      { x: 3, y: 8 },
+      { x: 4, y: 8 },
+      { x: 5, y: 8 },
+      { x: 6, y: 8 },
+      { x: 7, y: 8 },
+      { x: 8, y: 8 },
+      { x: 9, y: 8 },
+      { x: 10, y: 8 },
+      { x: 11, y: 8 },
+    ],
+    blockedCells: [
+      { x: 5, y: 1 },
+      { x: 6, y: 3 },
+      { x: 5, y: 5 },
+      { x: 6, y: 7 },
+      { x: 3, y: 1 },
+      { x: 8, y: 3 },
+      { x: 3, y: 5 },
+      { x: 8, y: 7 },
+    ],
+  },
+  {
+    id: 'crossfire',
+    name: 'Crossfire',
+    description: 'A direct central route with crossfire lanes. Short path, high pressure.',
+    difficulty: 'hard',
+    gridCols: 12,
+    gridRows: 9,
+    startingCredits: 340,
+    startingLives: 15,
+    pathCells: [
+      { x: 0, y: 4 },
+      { x: 1, y: 4 },
+      { x: 2, y: 4 },
+      { x: 3, y: 4 },
+      { x: 4, y: 4 },
+      { x: 5, y: 4 },
+      { x: 6, y: 4 },
+      { x: 7, y: 4 },
+      { x: 8, y: 4 },
+      { x: 9, y: 4 },
+      { x: 10, y: 4 },
+      { x: 11, y: 4 },
+    ],
+    blockedCells: [
+      { x: 2, y: 1 },
+      { x: 2, y: 2 },
+      { x: 2, y: 6 },
+      { x: 2, y: 7 },
+      { x: 5, y: 1 },
+      { x: 5, y: 2 },
+      { x: 5, y: 6 },
+      { x: 5, y: 7 },
+      { x: 8, y: 1 },
+      { x: 8, y: 2 },
+      { x: 8, y: 6 },
+      { x: 8, y: 7 },
+      { x: 4, y: 0 },
+      { x: 4, y: 8 },
+      { x: 7, y: 0 },
+      { x: 7, y: 8 },
+    ],
+  },
+  {
+    id: 'gauntlet',
+    name: 'The Gauntlet',
+    description: 'A zigzag sprint through a minefield of obstacles. Minimal build space.',
+    difficulty: 'extreme',
+    gridCols: 12,
+    gridRows: 9,
+    startingCredits: 400,
+    startingLives: 10,
+    pathCells: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 2, y: 1 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+      { x: 4, y: 2 },
+      { x: 4, y: 3 },
+      { x: 4, y: 4 },
+      { x: 5, y: 4 },
+      { x: 6, y: 4 },
+      { x: 6, y: 5 },
+      { x: 6, y: 6 },
+      { x: 7, y: 6 },
+      { x: 8, y: 6 },
+      { x: 8, y: 7 },
+      { x: 8, y: 8 },
+      { x: 9, y: 8 },
+      { x: 10, y: 8 },
+      { x: 11, y: 8 },
+    ],
+    blockedCells: [
+      { x: 0, y: 2 },
+      { x: 0, y: 3 },
+      { x: 0, y: 4 },
+      { x: 0, y: 5 },
+      { x: 0, y: 6 },
+      { x: 0, y: 7 },
+      { x: 0, y: 8 },
+      { x: 1, y: 2 },
+      { x: 1, y: 3 },
+      { x: 1, y: 5 },
+      { x: 1, y: 6 },
+      { x: 1, y: 7 },
+      { x: 1, y: 8 },
+      { x: 3, y: 0 },
+      { x: 3, y: 1 },
+      { x: 3, y: 3 },
+      { x: 3, y: 4 },
+      { x: 3, y: 5 },
+      { x: 3, y: 6 },
+      { x: 3, y: 7 },
+      { x: 3, y: 8 },
+      { x: 5, y: 0 },
+      { x: 5, y: 1 },
+      { x: 5, y: 2 },
+      { x: 5, y: 3 },
+      { x: 5, y: 5 },
+      { x: 5, y: 6 },
+      { x: 5, y: 7 },
+      { x: 5, y: 8 },
+      { x: 7, y: 0 },
+      { x: 7, y: 1 },
+      { x: 7, y: 2 },
+      { x: 7, y: 3 },
+      { x: 7, y: 4 },
+      { x: 7, y: 5 },
+      { x: 7, y: 7 },
+      { x: 7, y: 8 },
+      { x: 9, y: 0 },
+      { x: 9, y: 1 },
+      { x: 9, y: 2 },
+      { x: 9, y: 3 },
+      { x: 9, y: 4 },
+      { x: 9, y: 5 },
+      { x: 9, y: 6 },
+      { x: 9, y: 7 },
+      { x: 10, y: 0 },
+      { x: 10, y: 1 },
+      { x: 10, y: 2 },
+      { x: 10, y: 3 },
+      { x: 10, y: 4 },
+      { x: 10, y: 5 },
+      { x: 10, y: 6 },
+      { x: 10, y: 7 },
+      { x: 11, y: 0 },
+      { x: 11, y: 1 },
+      { x: 11, y: 2 },
+      { x: 11, y: 3 },
+      { x: 11, y: 4 },
+      { x: 11, y: 5 },
+      { x: 11, y: 6 },
+      { x: 11, y: 7 },
+    ],
+  },
 ];
 
-export const BLOCKED_CELLS: readonly Cell[] = [
-  { x: 1, y: 1 },
-  { x: 1, y: 7 },
-  { x: 7, y: 7 },
-  { x: 10, y: 7 },
-  { x: 4, y: 4 },
-];
+export function getMapById(id: string): MapDefinition {
+  const map = MAPS.find((m) => m.id === id);
+  if (!map) throw new Error(`Unknown map: ${id}`);
+  return map;
+}
+
+export const DEFAULT_MAP_ID = MAPS[0].id;
+
+const mapRuntimeCache = new Map<string, MapRuntime>();
+
+export function getMapRuntime(mapId: string): MapRuntime {
+  const cached = mapRuntimeCache.get(mapId);
+  if (cached) return cached;
+  const definition = getMapById(mapId);
+  const pathPoints = definition.pathCells.map((cell) => cellToWorld(cell, definition));
+  const segmentLengths = pathPoints.slice(1).map((point, index) => {
+    const previous = pathPoints[index];
+    return Math.hypot(point.x - previous.x, point.z - previous.z);
+  });
+  const pathLength = segmentLengths.reduce((total, length) => total + length, 0);
+  const runtime: MapRuntime = { definition, pathPoints, segmentLengths, pathLength };
+  mapRuntimeCache.set(mapId, runtime);
+  return runtime;
+}
 
 export function cellKey(cell: Cell): string {
   return `${cell.x}:${cell.y}`;
 }
 
-export function cellToWorld(cell: Cell): Vec2 {
+export function cellToWorld(cell: Cell, map: MapDefinition): Vec2 {
   return {
-    x: (cell.x - (GRID_COLS - 1) / 2) * CELL_SIZE,
-    z: (cell.y - (GRID_ROWS - 1) / 2) * CELL_SIZE,
+    x: (cell.x - (map.gridCols - 1) / 2) * CELL_SIZE,
+    z: (cell.y - (map.gridRows - 1) / 2) * CELL_SIZE,
   };
 }
 
-export function worldToCell(point: Vec2): Cell {
+export function worldToCell(point: Vec2, map: MapDefinition): Cell {
   return {
-    x: Math.round(point.x / CELL_SIZE + (GRID_COLS - 1) / 2),
-    y: Math.round(point.z / CELL_SIZE + (GRID_ROWS - 1) / 2),
+    x: Math.round(point.x / CELL_SIZE + (map.gridCols - 1) / 2),
+    y: Math.round(point.z / CELL_SIZE + (map.gridRows - 1) / 2),
   };
 }
 
-export function isInsideGrid(cell: Cell): boolean {
-  return cell.x >= 0 && cell.x < GRID_COLS && cell.y >= 0 && cell.y < GRID_ROWS;
+export function isInsideGrid(cell: Cell, map: MapDefinition): boolean {
+  return cell.x >= 0 && cell.x < map.gridCols && cell.y >= 0 && cell.y < map.gridRows;
 }
 
-export function isPathCell(cell: Cell): boolean {
-  return PATH_CELLS.some((pathCell) => pathCell.x === cell.x && pathCell.y === cell.y);
+export function isPathCell(cell: Cell, map: MapDefinition): boolean {
+  return map.pathCells.some((pathCell) => pathCell.x === cell.x && pathCell.y === cell.y);
 }
 
-export function isBlockedCell(cell: Cell): boolean {
-  return BLOCKED_CELLS.some((blockedCell) => blockedCell.x === cell.x && blockedCell.y === cell.y);
+export function isBlockedCell(cell: Cell, map: MapDefinition): boolean {
+  return map.blockedCells.some((blockedCell) => blockedCell.x === cell.x && blockedCell.y === cell.y);
 }
-
-export const PATH_POINTS: readonly Vec2[] = PATH_CELLS.map(cellToWorld);
-const SEGMENT_LENGTHS = PATH_POINTS.slice(1).map((point, index) => {
-  const previous = PATH_POINTS[index];
-  return Math.hypot(point.x - previous.x, point.z - previous.z);
-});
-
-export const PATH_LENGTH = SEGMENT_LENGTHS.reduce((total, length) => total + length, 0);
 
 export interface PathPosition {
   position: Vec2;
   angle: number;
 }
 
-export function getPathPosition(distance: number): PathPosition {
-  let remaining = Math.max(0, Math.min(distance, PATH_LENGTH));
-  for (let index = 0; index < SEGMENT_LENGTHS.length; index += 1) {
-    const start = PATH_POINTS[index];
-    const end = PATH_POINTS[index + 1];
-    const length = SEGMENT_LENGTHS[index];
+export function getPathPosition(distance: number, runtime: MapRuntime): PathPosition {
+  const { pathPoints, segmentLengths, pathLength } = runtime;
+  let remaining = Math.max(0, Math.min(distance, pathLength));
+  for (let index = 0; index < segmentLengths.length; index += 1) {
+    const start = pathPoints[index];
+    const end = pathPoints[index + 1];
+    const length = segmentLengths[index];
     const angle = Math.atan2(end.x - start.x, end.z - start.z);
-    if (remaining <= length || index === SEGMENT_LENGTHS.length - 1) {
+    if (remaining <= length || index === segmentLengths.length - 1) {
       const progress = length === 0 ? 0 : Math.min(1, remaining / length);
       return {
         position: {
@@ -221,7 +483,7 @@ export function getPathPosition(distance: number): PathPosition {
     }
     remaining -= length;
   }
-  const last = PATH_POINTS[PATH_POINTS.length - 1];
+  const last = pathPoints[pathPoints.length - 1];
   return { position: last, angle: 0 };
 }
 
@@ -264,10 +526,12 @@ export function getWaveDefinition(wave: number): WaveDefinition {
   };
 }
 
-export function createInitialState(): GameState {
+export function createInitialState(mapId: string = DEFAULT_MAP_ID): GameState {
+  const map = getMapById(mapId);
   return {
-    credits: STARTING_CREDITS,
-    lives: STARTING_LIVES,
+    mapId: map.id,
+    credits: map.startingCredits,
+    lives: map.startingLives,
     score: 0,
     wave: 0,
     phase: 'prep',
@@ -282,10 +546,11 @@ export function createInitialState(): GameState {
 }
 
 export function getBuildError(state: GameState, kind: TurretKind, cell: Cell): string | null {
+  const map = getMapById(state.mapId);
   if (state.phase === 'won' || state.phase === 'lost') return 'Simulation terminated';
-  if (!isInsideGrid(cell)) return 'Outside the defense grid';
-  if (isPathCell(cell)) return 'Cannot build on the slime route';
-  if (isBlockedCell(cell)) return 'Terrain blocks construction';
+  if (!isInsideGrid(cell, map)) return 'Outside the defense grid';
+  if (isPathCell(cell, map)) return 'Cannot build on the slime route';
+  if (isBlockedCell(cell, map)) return 'Terrain blocks construction';
   if (state.turrets.some((turret) => turret.cell.x === cell.x && turret.cell.y === cell.y)) {
     return 'Grid cell already occupied';
   }
@@ -350,6 +615,7 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
   state.time += step;
   if (state.phase !== 'running' || step === 0) return events;
 
+  const runtime = getMapRuntime(state.mapId);
   const definition = getWaveDefinition(state.wave);
   state.spawnTimer -= step;
   while (state.spawnRemaining > 0 && state.spawnTimer <= 0) {
@@ -359,7 +625,7 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
       type: 'spawn',
       enemyId: enemy.id,
       kind: enemy.kind,
-      position: getPathPosition(enemy.distance).position,
+      position: getPathPosition(enemy.distance, runtime).position,
     });
     state.spawnRemaining -= 1;
     state.spawnTimer += state.spawnInterval;
@@ -369,13 +635,13 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
     if (state.phase === 'lost') break;
     const slow = state.time < enemy.slowUntil ? enemy.slowFactor : 1;
     enemy.distance += enemy.speed * slow * step;
-    if (enemy.distance >= PATH_LENGTH) {
+    if (enemy.distance >= runtime.pathLength) {
       state.lives = Math.max(0, state.lives - enemy.damage);
       events.push({
         type: 'leak',
         enemyId: enemy.id,
         kind: enemy.kind,
-        position: getPathPosition(PATH_LENGTH).position,
+        position: getPathPosition(runtime.pathLength, runtime).position,
         damage: enemy.damage,
       });
       if (state.lives === 0) {
@@ -384,17 +650,18 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
       }
     }
   }
-  state.enemies = state.enemies.filter((enemy) => enemy.distance < PATH_LENGTH && enemy.hp > 0);
+  state.enemies = state.enemies.filter((enemy) => enemy.distance < runtime.pathLength && enemy.hp > 0);
   if (state.phase === 'lost') return events;
 
+  const map = runtime.definition;
   const killed = new Set<number>();
   for (const turret of state.turrets) {
     turret.cooldown -= step;
     if (turret.cooldown > 0) continue;
     const turretDefinition = TURRETS[turret.kind];
-    const origin = cellToWorld(turret.cell);
+    const origin = cellToWorld(turret.cell, map);
     const target = state.enemies
-      .filter((enemy) => enemy.hp > 0 && distanceBetween(origin, getPathPosition(enemy.distance).position) <= turretDefinition.range)
+      .filter((enemy) => enemy.hp > 0 && distanceBetween(origin, getPathPosition(enemy.distance, runtime).position) <= turretDefinition.range)
       .sort((a, b) => b.distance - a.distance)[0];
     if (!target) {
       turret.cooldown = 0;
@@ -402,7 +669,7 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
     }
 
     turret.cooldown = turretDefinition.cooldown;
-    const targetPosition = getPathPosition(target.distance).position;
+    const targetPosition = getPathPosition(target.distance, runtime).position;
     events.push({
       type: 'shot',
       turretId: turret.id,
@@ -414,7 +681,7 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
 
     const splash = turretDefinition.splash;
     const hits = splash
-      ? state.enemies.filter((enemy) => enemy.hp > 0 && distanceBetween(targetPosition, getPathPosition(enemy.distance).position) <= splash)
+      ? state.enemies.filter((enemy) => enemy.hp > 0 && distanceBetween(targetPosition, getPathPosition(enemy.distance, runtime).position) <= splash)
       : [target];
     for (const enemy of hits) {
       if (killed.has(enemy.id)) continue;
@@ -434,7 +701,7 @@ export function updateGame(state: GameState, delta: number): GameEvent[] {
           type: 'kill',
           enemyId: enemy.id,
           kind: enemy.kind,
-          position: getPathPosition(enemy.distance).position,
+          position: getPathPosition(enemy.distance, runtime).position,
           reward: enemy.reward,
         });
       }
