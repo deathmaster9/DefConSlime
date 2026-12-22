@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CELL_SIZE,
-  PATH_CELLS,
-  PATH_LENGTH,
-  STARTING_CREDITS,
+  MAPS,
   TOTAL_WAVES,
   TURRETS,
   buildTurret,
   cellToWorld,
   createInitialState,
+  getMapById,
+  getMapRuntime,
   getPathPosition,
   getWaveDefinition,
   startWave,
@@ -32,35 +32,107 @@ function makeEnemy(id: number, kind: EnemyKind = 'slime', distance = 0): Enemy {
   };
 }
 
-function makeRunningState(): GameState {
-  const state = createInitialState();
+function makeRunningState(mapId?: string): GameState {
+  const state = createInitialState(mapId);
   state.phase = 'running';
   state.wave = 1;
   state.spawnRemaining = 0;
   return state;
 }
 
+describe('map definitions', () => {
+  it('has multiple maps with valid configurations', () => {
+    expect(MAPS.length).toBeGreaterThanOrEqual(4);
+    for (const map of MAPS) {
+      expect(map.id).toBeTruthy();
+      expect(map.name).toBeTruthy();
+      expect(map.pathCells.length).toBeGreaterThan(1);
+      expect(map.gridCols).toBeGreaterThan(0);
+      expect(map.gridRows).toBeGreaterThan(0);
+      expect(map.startingCredits).toBeGreaterThan(0);
+      expect(map.startingLives).toBeGreaterThan(0);
+      for (const cell of map.pathCells) {
+        expect(cell.x).toBeGreaterThanOrEqual(0);
+        expect(cell.x).toBeLessThan(map.gridCols);
+        expect(cell.y).toBeGreaterThanOrEqual(0);
+        expect(cell.y).toBeLessThan(map.gridRows);
+      }
+      for (const cell of map.blockedCells) {
+        expect(cell.x).toBeGreaterThanOrEqual(0);
+        expect(cell.x).toBeLessThan(map.gridCols);
+        expect(cell.y).toBeGreaterThanOrEqual(0);
+        expect(cell.y).toBeLessThan(map.gridRows);
+      }
+    }
+  });
+
+  it('gets map by id and throws for unknown maps', () => {
+    const map = getMapById(MAPS[0].id);
+    expect(map.id).toBe(MAPS[0].id);
+    expect(() => getMapById('nonexistent')).toThrow('Unknown map');
+  });
+
+  it('computes runtime path data for each map', () => {
+    for (const map of MAPS) {
+      const runtime = getMapRuntime(map.id);
+      expect(runtime.definition.id).toBe(map.id);
+      expect(runtime.pathPoints.length).toBe(map.pathCells.length);
+      expect(runtime.pathLength).toBeGreaterThan(0);
+      expect(runtime.segmentLengths.length).toBe(map.pathCells.length - 1);
+    }
+  });
+
+  it('caches map runtime data', () => {
+    const runtime1 = getMapRuntime(MAPS[0].id);
+    const runtime2 = getMapRuntime(MAPS[0].id);
+    expect(runtime1).toBe(runtime2);
+  });
+});
+
 describe('defense grid', () => {
   it('starts with a fresh economy and a continuous path', () => {
     const state = createInitialState();
-    expect(state.credits).toBe(STARTING_CREDITS);
-    expect(state.lives).toBe(20);
+    const map = getMapById(state.mapId);
+    const runtime = getMapRuntime(state.mapId);
+    expect(state.credits).toBe(map.startingCredits);
+    expect(state.lives).toBe(map.startingLives);
     expect(state.phase).toBe('prep');
-    expect(getPathPosition(0).position).toEqual(cellToWorld(PATH_CELLS[0]));
-    expect(getPathPosition(PATH_LENGTH).position).toEqual(getPathPosition(PATH_LENGTH + 100).position);
-    expect(PATH_LENGTH).toBeGreaterThan(CELL_SIZE * 10);
+    expect(getPathPosition(0, runtime).position).toEqual(cellToWorld(map.pathCells[0], map));
+    expect(getPathPosition(runtime.pathLength, runtime).position).toEqual(
+      getPathPosition(runtime.pathLength + 100, runtime).position,
+    );
+    expect(runtime.pathLength).toBeGreaterThan(CELL_SIZE * 5);
+  });
+
+  it('supports creating initial state for each map', () => {
+    for (const map of MAPS) {
+      const state = createInitialState(map.id);
+      expect(state.mapId).toBe(map.id);
+      expect(state.credits).toBe(map.startingCredits);
+      expect(state.lives).toBe(map.startingLives);
+    }
   });
 
   it('rejects route cells, occupied cells, and unaffordable turrets', () => {
     const state = createInitialState();
-    expect(buildTurret(state, 'pulse', PATH_CELLS[0])).toEqual({ ok: false, error: 'Cannot build on the slime route' });
+    const map = getMapById(state.mapId);
+    expect(buildTurret(state, 'pulse', map.pathCells[0])).toEqual({ ok: false, error: 'Cannot build on the slime route' });
     const cell = { x: 1, y: 3 };
     const built = buildTurret(state, 'pulse', cell);
     expect(built.ok).toBe(true);
-    expect(state.credits).toBe(STARTING_CREDITS - TURRETS.pulse.cost);
+    expect(state.credits).toBe(map.startingCredits - TURRETS.pulse.cost);
     expect(buildTurret(state, 'pulse', cell).ok).toBe(false);
     state.credits = 0;
     expect(buildTurret(state, 'mortar', { x: 2, y: 3 })).toEqual({ ok: false, error: 'Insufficient credits' });
+  });
+
+  it('rejects building on blocked cells', () => {
+    for (const map of MAPS) {
+      if (map.blockedCells.length === 0) continue;
+      const state = createInitialState(map.id);
+      const result = buildTurret(state, 'pulse', map.blockedCells[0]);
+      expect(result).toEqual({ ok: false, error: 'Terrain blocks construction' });
+    }
   });
 });
 
@@ -112,9 +184,10 @@ describe('wave simulation', () => {
 
   it('damages the core on leaks and ends the run at zero integrity', () => {
     const state = makeRunningState();
+    const runtime = getMapRuntime(state.mapId);
     state.lives = 1;
     state.enemies = [makeEnemy(1)];
-    state.enemies[0].distance = PATH_LENGTH - 0.01;
+    state.enemies[0].distance = runtime.pathLength - 0.01;
     state.enemies[0].speed = 10;
     const events = updateGame(state, 0.1);
     expect(state.lives).toBe(0);
@@ -131,4 +204,16 @@ describe('wave simulation', () => {
     expect(events.some((event) => event.type === 'waveComplete' && event.final)).toBe(true);
     expect(events.some((event) => event.type === 'gameOver' && event.won)).toBe(true);
   });
+
+  it('simulates a wave on each map without errors', () => {
+    for (const map of MAPS) {
+      const state = createInitialState(map.id);
+      startWave(state);
+      for (let i = 0; i < 100; i += 1) {
+        updateGame(state, 0.1);
+      }
+      expect(state.time).toBeGreaterThan(0);
+    }
+  });
 });
+

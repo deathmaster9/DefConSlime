@@ -1,19 +1,17 @@
 import * as THREE from 'three';
 import {
-  BLOCKED_CELLS,
   CELL_SIZE,
-  GRID_COLS,
-  GRID_ROWS,
-  PATH_POINTS,
   TURRETS,
   cellToWorld,
   getBuildError,
+  getMapRuntime,
   getPathPosition,
   isInsideGrid,
   isPathCell,
   worldToCell,
 } from './game';
-import type { Cell, Enemy, EnemyKind, GameEvent, GameState, Turret, TurretKind, Vec2 } from './game';
+
+import type { Cell, Enemy, EnemyKind, GameEvent, GameState, MapDefinition, MapRuntime, Turret, TurretKind, Vec2 } from './game';
 
 interface BattlefieldOptions {
   onCellClick: (cell: Cell) => void;
@@ -83,12 +81,14 @@ export class Battlefield {
   private readonly hoverGroup = new THREE.Group();
   private readonly hoverTile: THREE.Mesh;
   private readonly hoverRing: THREE.Mesh;
-  private readonly coreCrystal: THREE.Mesh;
-  private readonly coreRing: THREE.Mesh;
-  private readonly coreLight: THREE.PointLight;
-  private readonly portalRing: THREE.Mesh;
+  private readonly boardGroup = new THREE.Group();
+  private coreCrystal: THREE.Mesh | null = null;
+  private coreRing: THREE.Mesh | null = null;
+  private coreLight: THREE.PointLight | null = null;
+  private portalRing: THREE.Mesh | null = null;
   private readonly resizeObserver: ResizeObserver | null;
   private state: GameState | null = null;
+  private runtime: MapRuntime | null = null;
   private selectedKind: TurretKind = 'pulse';
   private hoverCell: Cell | null = null;
   private elapsed = 0;
@@ -115,60 +115,8 @@ export class Battlefield {
     this.camera.lookAt(0, 0, 0);
 
     this.addLighting();
-    this.addBoard();
     this.addAtmosphere();
-
-    const portalPosition = PATH_POINTS[0];
-    this.portalRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.43, 0.055, 8, 32),
-      new THREE.MeshStandardMaterial({
-        color: '#b38cff',
-        emissive: '#7c3aed',
-        emissiveIntensity: 2,
-        roughness: 0.25,
-      }),
-    );
-    this.portalRing.rotation.x = Math.PI / 2;
-    this.portalRing.position.set(portalPosition.x, 0.18, portalPosition.z);
-    this.scene.add(this.portalRing);
-    const portalLight = new THREE.PointLight('#9b6cff', 2.2, 3.5);
-    portalLight.position.set(portalPosition.x, 0.65, portalPosition.z);
-    this.scene.add(portalLight);
-
-    const corePosition = PATH_POINTS[PATH_POINTS.length - 1];
-    const coreGroup = new THREE.Group();
-    coreGroup.position.set(corePosition.x, 0, corePosition.z);
-    const coreBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.54, 0.64, 0.24, 6),
-      material('#183d38', '#1d6b5d', 0.35),
-    );
-    coreBase.position.y = 0.14;
-    coreBase.castShadow = true;
-    coreGroup.add(coreBase);
-    this.coreCrystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.38, 0),
-      new THREE.MeshStandardMaterial({
-        color: '#8cf8e4',
-        emissive: '#2dd4bf',
-        emissiveIntensity: 1.8,
-        roughness: 0.2,
-        metalness: 0.25,
-      }),
-    );
-    this.coreCrystal.position.y = 0.78;
-    this.coreCrystal.castShadow = true;
-    coreGroup.add(this.coreCrystal);
-    this.coreRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.56, 0.035, 8, 32),
-      new THREE.MeshBasicMaterial({ color: '#55e6d4', transparent: true, opacity: 0.72 }),
-    );
-    this.coreRing.rotation.x = Math.PI / 2;
-    this.coreRing.position.y = 0.38;
-    coreGroup.add(this.coreRing);
-    this.coreLight = new THREE.PointLight('#55e6d4', 2.4, 4);
-    this.coreLight.position.y = 0.9;
-    coreGroup.add(this.coreLight);
-    this.scene.add(coreGroup);
+    this.scene.add(this.boardGroup);
 
     this.hoverTile = new THREE.Mesh(
       new THREE.BoxGeometry(CELL_SIZE * 0.88, 0.035, CELL_SIZE * 0.88),
@@ -235,29 +183,44 @@ export class Battlefield {
     this.scene.add(rimLight);
   }
 
-  private addBoard(): void {
-    const boardWidth = GRID_COLS * CELL_SIZE;
-    const boardDepth = GRID_ROWS * CELL_SIZE;
+  private clearBoard(): void {
+    for (const child of [...this.boardGroup.children]) {
+      this.boardGroup.remove(child);
+      this.disposeObject(child);
+    }
+    this.coreCrystal = null;
+    this.coreRing = null;
+    this.coreLight = null;
+    this.portalRing = null;
+  }
+
+  private buildBoard(runtime: MapRuntime): void {
+    this.clearBoard();
+    const map = runtime.definition;
+    const { gridCols, gridRows, blockedCells } = map;
+    const boardWidth = gridCols * CELL_SIZE;
+    const boardDepth = gridRows * CELL_SIZE;
+
     const foundation = new THREE.Mesh(
       new THREE.BoxGeometry(boardWidth + 0.55, 0.28, boardDepth + 0.55),
       material('#0b201c', '#123d33', 0.2),
     );
     foundation.position.y = -0.22;
     foundation.receiveShadow = true;
-    this.scene.add(foundation);
+    this.boardGroup.add(foundation);
 
     const cellGeometry = new THREE.BoxGeometry(CELL_SIZE * 0.96, 0.1, CELL_SIZE * 0.96);
     const normalMaterial = material('#102a24', '#123d33', 0.12);
     const alternateMaterial = material('#123129', '#174a3d', 0.14);
     const pathMaterial = material('#124a40', '#1d8b73', 0.42);
     const blockedMaterial = material('#1b302b', '#203d35', 0.1);
-    for (let y = 0; y < GRID_ROWS; y += 1) {
-      for (let x = 0; x < GRID_COLS; x += 1) {
+    for (let y = 0; y < gridRows; y += 1) {
+      for (let x = 0; x < gridCols; x += 1) {
         const cell = { x, y };
-        const position = cellToWorld(cell);
-        const cellMaterial = isPathCell(cell)
+        const position = cellToWorld(cell, map);
+        const cellMaterial = isPathCell(cell, map)
           ? pathMaterial
-          : BLOCKED_CELLS.some((blocked) => blocked.x === x && blocked.y === y)
+          : blockedCells.some((blocked) => blocked.x === x && blocked.y === y)
             ? blockedMaterial
             : (x + y) % 2 === 0
               ? normalMaterial
@@ -265,7 +228,7 @@ export class Battlefield {
         const tile = new THREE.Mesh(cellGeometry, cellMaterial);
         tile.position.set(position.x, -0.015, position.z);
         tile.receiveShadow = true;
-        this.scene.add(tile);
+        this.boardGroup.add(tile);
       }
     }
 
@@ -274,11 +237,11 @@ export class Battlefield {
     const right = boardWidth / 2;
     const top = -boardDepth / 2;
     const bottom = boardDepth / 2;
-    for (let x = 0; x <= GRID_COLS; x += 1) {
+    for (let x = 0; x <= gridCols; x += 1) {
       const worldX = left + x * CELL_SIZE;
       gridPositions.push(worldX, 0.055, top, worldX, 0.055, bottom);
     }
-    for (let y = 0; y <= GRID_ROWS; y += 1) {
+    for (let y = 0; y <= gridRows; y += 1) {
       const worldZ = top + y * CELL_SIZE;
       gridPositions.push(left, 0.055, worldZ, right, 0.055, worldZ);
     }
@@ -288,20 +251,20 @@ export class Battlefield {
       gridGeometry,
       new THREE.LineBasicMaterial({ color: '#2b5a4c', transparent: true, opacity: 0.48 }),
     );
-    this.scene.add(grid);
+    this.boardGroup.add(grid);
 
     const routeGeometry = new THREE.BufferGeometry().setFromPoints(
-      PATH_POINTS.map((point) => new THREE.Vector3(point.x, 0.09, point.z)),
+      runtime.pathPoints.map((point) => new THREE.Vector3(point.x, 0.09, point.z)),
     );
     const route = new THREE.Line(
       routeGeometry,
       new THREE.LineBasicMaterial({ color: '#55e6d4', transparent: true, opacity: 0.48 }),
     );
-    this.scene.add(route);
+    this.boardGroup.add(route);
 
-    for (let index = 0; index < PATH_POINTS.length - 1; index += 1) {
-      const start = PATH_POINTS[index];
-      const end = PATH_POINTS[index + 1];
+    for (let index = 0; index < runtime.pathPoints.length - 1; index += 1) {
+      const start = runtime.pathPoints[index];
+      const end = runtime.pathPoints[index + 1];
       const midpoint = new THREE.Vector3((start.x + end.x) / 2, 0.115, (start.z + end.z) / 2);
       const arrow = new THREE.Mesh(
         new THREE.ConeGeometry(0.1, 0.28, 3),
@@ -310,11 +273,11 @@ export class Battlefield {
       arrow.position.copy(midpoint);
       arrow.rotation.x = Math.PI / 2;
       arrow.rotation.z = -Math.atan2(end.x - start.x, end.z - start.z);
-      this.scene.add(arrow);
+      this.boardGroup.add(arrow);
     }
 
-    for (const cell of BLOCKED_CELLS) {
-      const position = cellToWorld(cell);
+    for (const cell of blockedCells) {
+      const position = cellToWorld(cell, map);
       const rock = new THREE.Mesh(
         new THREE.DodecahedronGeometry(0.34, 0),
         material('#29433a', '#1b352d', 0.12),
@@ -322,14 +285,14 @@ export class Battlefield {
       rock.position.set(position.x, 0.25, position.z);
       rock.rotation.set(0.2, cell.x * 0.7, 0.1);
       rock.castShadow = true;
-      this.scene.add(rock);
+      this.boardGroup.add(rock);
       const smallRock = new THREE.Mesh(
         new THREE.DodecahedronGeometry(0.17, 0),
         material('#35544a', '#1b352d', 0.1),
       );
       smallRock.position.set(position.x + 0.28, 0.14, position.z - 0.2);
       smallRock.castShadow = true;
-      this.scene.add(smallRock);
+      this.boardGroup.add(smallRock);
     }
 
     const borderMaterial = new THREE.MeshBasicMaterial({ color: '#3b7b68', transparent: true, opacity: 0.65 });
@@ -338,13 +301,67 @@ export class Battlefield {
     for (const z of [top - 0.28, bottom + 0.28]) {
       const border = new THREE.Mesh(borderGeometryX, borderMaterial);
       border.position.set(0, 0.02, z);
-      this.scene.add(border);
+      this.boardGroup.add(border);
     }
     for (const x of [left - 0.28, right + 0.28]) {
       const border = new THREE.Mesh(borderGeometryZ, borderMaterial);
       border.position.set(x, 0.02, 0);
-      this.scene.add(border);
+      this.boardGroup.add(border);
     }
+
+    const portalPosition = runtime.pathPoints[0];
+    this.portalRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.43, 0.055, 8, 32),
+      new THREE.MeshStandardMaterial({
+        color: '#b38cff',
+        emissive: '#7c3aed',
+        emissiveIntensity: 2,
+        roughness: 0.25,
+      }),
+    );
+    this.portalRing.rotation.x = Math.PI / 2;
+    this.portalRing.position.set(portalPosition.x, 0.18, portalPosition.z);
+    this.boardGroup.add(this.portalRing);
+    const portalLight = new THREE.PointLight('#9b6cff', 2.2, 3.5);
+    portalLight.position.set(portalPosition.x, 0.65, portalPosition.z);
+    this.boardGroup.add(portalLight);
+
+    const corePosition = runtime.pathPoints[runtime.pathPoints.length - 1];
+    const coreGroup = new THREE.Group();
+    coreGroup.position.set(corePosition.x, 0, corePosition.z);
+    const coreBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.64, 0.24, 6),
+      material('#183d38', '#1d6b5d', 0.35),
+    );
+    coreBase.position.y = 0.14;
+    coreBase.castShadow = true;
+    coreGroup.add(coreBase);
+    this.coreCrystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.38, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#8cf8e4',
+        emissive: '#2dd4bf',
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+        metalness: 0.25,
+      }),
+    );
+    this.coreCrystal.position.y = 0.78;
+    this.coreCrystal.castShadow = true;
+    coreGroup.add(this.coreCrystal);
+    this.coreRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.56, 0.035, 8, 32),
+      new THREE.MeshBasicMaterial({ color: '#55e6d4', transparent: true, opacity: 0.72 }),
+    );
+    this.coreRing.rotation.x = Math.PI / 2;
+    this.coreRing.position.y = 0.38;
+    coreGroup.add(this.coreRing);
+    this.coreLight = new THREE.PointLight('#55e6d4', 2.4, 4);
+    this.coreLight.position.y = 0.9;
+    coreGroup.add(this.coreLight);
+    this.boardGroup.add(coreGroup);
+
+    this.resize();
   }
 
   private addAtmosphere(): void {
@@ -369,6 +386,8 @@ export class Battlefield {
   }
 
   private pickCell(event: PointerEvent | MouseEvent): Cell | null {
+    if (!this.runtime) return null;
+    const map = this.runtime.definition;
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -376,19 +395,20 @@ export class Battlefield {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const point = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, point)) return null;
-    const halfWidth = (GRID_COLS * CELL_SIZE) / 2;
-    const halfDepth = (GRID_ROWS * CELL_SIZE) / 2;
+    const halfWidth = (map.gridCols * CELL_SIZE) / 2;
+    const halfDepth = (map.gridRows * CELL_SIZE) / 2;
     if (Math.abs(point.x) > halfWidth || Math.abs(point.z) > halfDepth) return null;
-    const cell = worldToCell({ x: point.x, z: point.z });
-    return isInsideGrid(cell) ? cell : null;
+    const cell = worldToCell({ x: point.x, z: point.z }, map);
+    return isInsideGrid(cell, map) ? cell : null;
   }
 
   private updateHover(): void {
-    if (!this.hoverCell || !this.state) {
+    if (!this.hoverCell || !this.state || !this.runtime) {
       this.hoverGroup.visible = false;
       return;
     }
-    const position = cellToWorld(this.hoverCell);
+    const map = this.runtime.definition;
+    const position = cellToWorld(this.hoverCell, map);
     const error = getBuildError(this.state, this.selectedKind, this.hoverCell);
     const color = error ? '#ff6b7f' : TURRETS[this.selectedKind].color;
     this.hoverGroup.position.set(position.x, 0, position.z);
@@ -408,6 +428,13 @@ export class Battlefield {
   refreshHover(): void {
     this.updateHover();
     this.options.onHover(this.hoverCell);
+  }
+
+  setMap(mapId: string): void {
+    this.runtime = getMapRuntime(mapId);
+    this.buildBoard(this.runtime);
+    this.hoverCell = null;
+    this.hoverGroup.visible = false;
   }
 
   handleEvents(events: GameEvent[]): void {
@@ -500,10 +527,10 @@ export class Battlefield {
     this.effects.push({ object: ring, materials: [ring.material as THREE.Material], life: 0.55, maxLife: 0.55, growth: 3.5 });
   }
 
-  private createTurretVisual(turret: Turret): TurretVisual {
+  private createTurretVisual(turret: Turret, map: MapDefinition): TurretVisual {
     const definition = TURRETS[turret.kind];
     const group = new THREE.Group();
-    const position = cellToWorld(turret.cell);
+    const position = cellToWorld(turret.cell, map);
     group.position.set(position.x, 0, position.z);
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(0.38, 0.45, 0.2, 8),
@@ -613,6 +640,8 @@ export class Battlefield {
   }
 
   private syncTurrets(state: GameState, delta: number): void {
+    if (!this.runtime) return;
+    const map = this.runtime.definition;
     const activeIds = new Set(state.turrets.map((turret) => turret.id));
     for (const [id, visual] of this.turretVisuals) {
       if (!activeIds.has(id)) {
@@ -624,19 +653,19 @@ export class Battlefield {
     for (const turret of state.turrets) {
       let visual = this.turretVisuals.get(turret.id);
       if (!visual) {
-        visual = this.createTurretVisual(turret);
+        visual = this.createTurretVisual(turret, map);
         this.turretVisuals.set(turret.id, visual);
       }
-      const origin = cellToWorld(turret.cell);
+      const origin = cellToWorld(turret.cell, map);
       const definition = TURRETS[turret.kind];
       const target = state.enemies
         .filter((enemy) => {
-          const position = getPathPosition(enemy.distance).position;
+          const position = getPathPosition(enemy.distance, this.runtime!).position;
           return Math.hypot(origin.x - position.x, origin.z - position.z) <= definition.range;
         })
         .sort((a, b) => b.distance - a.distance)[0];
       if (target) {
-        const position = getPathPosition(target.distance).position;
+        const position = getPathPosition(target.distance, this.runtime!).position;
         const desired = Math.atan2(position.x - origin.x, position.z - origin.z);
         const difference = Math.atan2(Math.sin(desired - visual.head.rotation.y), Math.cos(desired - visual.head.rotation.y));
         visual.head.rotation.y += difference * Math.min(1, delta * 14);
@@ -647,6 +676,7 @@ export class Battlefield {
   }
 
   private syncEnemies(state: GameState): void {
+    if (!this.runtime) return;
     const activeIds = new Set(state.enemies.map((enemy) => enemy.id));
     for (const [id, visual] of this.enemyVisuals) {
       if (!activeIds.has(id)) {
@@ -661,7 +691,7 @@ export class Battlefield {
         visual = this.createEnemyVisual(enemy);
         this.enemyVisuals.set(enemy.id, visual);
       }
-      const path = getPathPosition(enemy.distance);
+      const path = getPathPosition(enemy.distance, this.runtime);
       const bob = Math.sin(this.elapsed * 5 + enemy.id * 0.7) * 0.045;
       visual.group.position.set(path.position.x, 0.04 + bob, path.position.z);
       visual.group.rotation.y = path.angle;
@@ -730,6 +760,9 @@ export class Battlefield {
   }
 
   render(state: GameState, selectedKind: TurretKind, delta: number): void {
+    if (this.runtime?.definition.id !== state.mapId) {
+      this.setMap(state.mapId);
+    }
     this.state = state;
     this.selectedKind = selectedKind;
     this.elapsed += delta;
@@ -737,19 +770,31 @@ export class Battlefield {
     this.syncEnemies(state);
     this.updateHover();
     this.updateEffects(delta);
-    this.coreCrystal.rotation.y += delta * 0.8;
-    this.coreCrystal.position.y = 0.78 + Math.sin(this.elapsed * 2.4) * 0.07;
-    this.coreRing.rotation.z += delta * 0.45;
-    this.coreLight.intensity = 2.1 + Math.sin(this.elapsed * 3) * 0.35;
-    this.portalRing.rotation.z += delta * 0.7;
+    if (this.coreCrystal) {
+      this.coreCrystal.rotation.y += delta * 0.8;
+      this.coreCrystal.position.y = 0.78 + Math.sin(this.elapsed * 2.4) * 0.07;
+    }
+    if (this.coreRing) {
+      this.coreRing.rotation.z += delta * 0.45;
+    }
+    if (this.coreLight) {
+      this.coreLight.intensity = 2.1 + Math.sin(this.elapsed * 3) * 0.35;
+    }
+    if (this.portalRing) {
+      this.portalRing.rotation.z += delta * 0.7;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   resize(): void {
+    if (!this.runtime) return;
+    const map = this.runtime.definition;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     const aspect = width / height;
-    const viewHeight = Math.max(11.8, 18.8 / aspect);
+    const boardWidth = map.gridCols * CELL_SIZE;
+    const boardDepth = map.gridRows * CELL_SIZE;
+    const viewHeight = Math.max(boardDepth + 3.5, (boardWidth + 3.5) / aspect);
     this.camera.left = (-viewHeight * aspect) / 2;
     this.camera.right = (viewHeight * aspect) / 2;
     this.camera.top = viewHeight / 2;
@@ -781,3 +826,4 @@ export class Battlefield {
     this.renderer.domElement.remove();
   }
 }
+
